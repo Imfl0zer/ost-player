@@ -5,6 +5,12 @@ import {
   DEFAULT_SETTINGS,
   THEMES,
   buildTrackLibrary,
+  deduplicateTracks,
+  getTrackPlaybackSources,
+  getTrackSearchLinks,
+  getTrackSourceSummary,
+  getLibraryStats,
+  paginateItems,
   normalizeSettings,
   getFilteredTracks,
   pickRandomTrack,
@@ -19,16 +25,62 @@ import {
   generateGameArtworkDataUrl
 } from "../js/logic.js";
 
-test("buildTrackLibrary preserves all 100 tracks and attaches metadata and coverUrl", () => {
+test("buildTrackLibrary preserves all 500 unique tracks and attaches verified sources and coverUrl", () => {
   const library = buildTrackLibrary(tracks);
-  assert.equal(library.length, 100);
+  const stats = getLibraryStats(library);
+  assert.equal(library.length, 500);
+  assert.equal(stats.totalTracks, 500);
+  assert.equal(stats.verifiedPrimaryCount, 500);
+  assert.equal(stats.searchOnlyCount, 0);
+  assert.ok(stats.backupSourceCount >= 400);
+  assert.equal(stats.uniqueGamesCount, 213);
+
+  const uniqueKeys = new Set();
   for (const track of library) {
     assert.ok(track.id);
     assert.ok(track.genre.length > 0);
     assert.ok(track.description.length > 0);
-    assert.ok(track.youtubeId);
+    assert.ok(track.sources.length >= 1, `No playback sources for ${track.game} - ${track.title}`);
     assert.ok(track.coverUrl.startsWith("https://"), `Missing coverUrl for ${track.game}`);
+    const key = `${track.game.toLowerCase()}::${track.title.toLowerCase()}`;
+    assert.ok(!uniqueKeys.has(key), `Duplicate track: ${key}`);
+    uniqueKeys.add(key);
   }
+});
+
+test("multi-source resolution, deduplication, fallback links, and pagination work correctly", () => {
+  const customTrack = {
+    title: "Test Track",
+    game: "Portal 2",
+    audio: "https://media.steampowered.com/apps/portal2/soundtrack/01/mp3/01_Science_is_Fun.mp3",
+    youtubeId: "abc123def45",
+    fallbackYoutubeId: "abc123def45",
+    soundcloudUrl: "https://soundcloud.com/c418/sweden",
+    bandcampTrackId: "123456",
+    bandcampUrl: "https://c418.bandcamp.com/track/sweden",
+    sourceVerification: "verified"
+  };
+  const sources = getTrackPlaybackSources(customTrack);
+  assert.equal(sources.length, 4);
+  assert.deepEqual(
+    sources.map((s) => s.type),
+    ["audio", "youtube", "soundcloud", "bandcamp"]
+  );
+  assert.ok(getTrackSourceSummary({ ...customTrack, sources }).includes("проверен"));
+
+  const links = getTrackSearchLinks(customTrack);
+  assert.ok(links.youtube.includes("Portal%202%20Test%20Track%20OST"));
+  assert.ok(links.soundcloud.includes("Portal%202%20Test%20Track%20OST"));
+  assert.ok(links.bandcamp.includes("Portal%202%20Test%20Track%20OST"));
+
+  const deduped = deduplicateTracks([customTrack, { ...customTrack }, { title: "Other", game: "Portal 2" }]);
+  assert.equal(deduped.length, 2);
+
+  const page = paginateItems(Array.from({ length: 500 }, (_, i) => i), 40);
+  assert.equal(page.visibleItems.length, 40);
+  assert.equal(page.hasMore, true);
+  assert.equal(page.remaining, 460);
+  assert.equal(page.total, 500);
 });
 
 test("searchTracks finds and ranks matches by track, game, composer, and handles empty queries", () => {
@@ -108,9 +160,9 @@ test("filtering and random track selection avoid immediate repeats", () => {
   const library = buildTrackLibrary(tracks);
   const favs = new Set([library[0].id, library[3].id]);
 
-  assert.equal(getFilteredTracks(library, "all", favs).length, 100);
+  assert.equal(getFilteredTracks(library, "all", favs).length, 500);
   assert.equal(getFilteredTracks(library, "favorites", favs).length, 2);
-  assert.equal(getFilteredTracks(library, "Hollow Knight", favs).length, 3);
+  assert.ok(getFilteredTracks(library, "Hollow Knight", favs).length >= 11);
 
   const { track } = pickRandomTrack(library, [library[0].id], library[0].id, () => 0);
   assert.ok(track);

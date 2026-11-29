@@ -1012,7 +1012,7 @@ function mountSoundCloudWidget(source, autoPlay) {
 
   const iframe = document.createElement("iframe");
   iframe.title = `SoundCloud: ${state.currentTrack ? state.currentTrack.title : "Audio"}`;
-  iframe.allow = "autoplay";
+  iframe.allow = "autoplay; encrypted-media";
   iframe.src =
     `https://w.soundcloud.com/player/?url=${encodeURIComponent(source.url)}` +
     `&color=%23d9c6ab&auto_play=${autoPlay ? "true" : "false"}&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false`;
