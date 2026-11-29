@@ -1,0 +1,129 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { tracks } from "../js/tracks.js";
+import {
+  DEFAULT_SETTINGS,
+  THEMES,
+  buildTrackLibrary,
+  normalizeSettings,
+  getFilteredTracks,
+  pickRandomTrack,
+  searchTracks,
+  addHistoryEntry,
+  clearHistoryEntries,
+  serializeHistory,
+  deserializeHistory,
+  formatTime,
+  formatClockTime,
+  getGameInitials,
+  generateGameArtworkDataUrl
+} from "../js/logic.js";
+
+test("buildTrackLibrary preserves all 100 tracks and attaches metadata and coverUrl", () => {
+  const library = buildTrackLibrary(tracks);
+  assert.equal(library.length, 100);
+  for (const track of library) {
+    assert.ok(track.id);
+    assert.ok(track.genre.length > 0);
+    assert.ok(track.description.length > 0);
+    assert.ok(track.youtubeId);
+    assert.ok(track.coverUrl.startsWith("https://"), `Missing coverUrl for ${track.game}`);
+  }
+});
+
+test("searchTracks finds and ranks matches by track, game, composer, and handles empty queries", () => {
+  const library = buildTrackLibrary(tracks);
+
+  assert.deepEqual(searchTracks(library, ""), []);
+  assert.deepEqual(searchTracks(library, "   "), []);
+
+  const byTitle = searchTracks(library, "Bury the Light");
+  assert.ok(byTitle.length >= 1);
+  assert.equal(byTitle[0].title, "Bury the Light");
+  assert.equal(byTitle[0].game, "Devil May Cry 5");
+
+  const byGame = searchTracks(library, "Cyberpunk");
+  assert.ok(byGame.length >= 2);
+  assert.equal(byGame[0].game, "Cyberpunk 2077");
+  assert.ok(byGame.every((t) => t.game.includes("Cyberpunk") || t.genre.includes("Cyberpunk")));
+
+  const byComposer = searchTracks(library, "Jeremy Soule");
+  assert.ok(byComposer.length >= 4);
+
+  const limited = searchTracks(library, "the", 5);
+  assert.equal(limited.length, 5);
+});
+
+test("normalizeSettings enforces defaults, bounds, and theme accents", () => {
+  const defaults = normalizeSettings(null);
+  assert.deepEqual(defaults, DEFAULT_SETTINGS);
+
+  const custom = normalizeSettings({
+    theme: "cyberpunk",
+    useCustomAccent: false,
+    accentColor: "#123456",
+    panelOpacity: 5,
+    glassBlur: -10,
+    animationsEnabled: false,
+    leftPanelOpen: false,
+    rightPanelOpen: true
+  });
+  assert.equal(custom.theme, "cyberpunk");
+  assert.equal(custom.accentColor, THEMES.cyberpunk.defaultAccent);
+  assert.equal(custom.panelOpacity, 0.92);
+  assert.equal(custom.glassBlur, 0);
+  assert.equal(custom.animationsEnabled, false);
+  assert.equal(custom.leftPanelOpen, false);
+  assert.equal(custom.rightPanelOpen, true);
+
+  const withCustomAccent = normalizeSettings({
+    theme: "light",
+    useCustomAccent: true,
+    accentColor: "#ff5500"
+  });
+  assert.equal(withCustomAccent.accentColor, "#FF5500");
+});
+
+test("history operations deduplicate, cap, serialize, deserialize, and clear", () => {
+  const library = buildTrackLibrary(tracks);
+  let history = [];
+  history = addHistoryEntry(history, library[0], 1000, 3);
+  history = addHistoryEntry(history, library[1], 2000, 3);
+  history = addHistoryEntry(history, library[2], 3000, 3);
+  history = addHistoryEntry(history, library[0], 4000, 3);
+
+  assert.equal(history.length, 3);
+  assert.equal(history[0].trackId, library[0].id);
+  assert.equal(history[0].playedAt, 4000);
+
+  const raw = serializeHistory(history);
+  const restored = deserializeHistory(raw, library);
+  assert.deepEqual(restored, history);
+
+  const cleared = clearHistoryEntries();
+  assert.deepEqual(cleared, []);
+});
+
+test("filtering and random track selection avoid immediate repeats", () => {
+  const library = buildTrackLibrary(tracks);
+  const favs = new Set([library[0].id, library[3].id]);
+
+  assert.equal(getFilteredTracks(library, "all", favs).length, 100);
+  assert.equal(getFilteredTracks(library, "favorites", favs).length, 2);
+  assert.equal(getFilteredTracks(library, "Hollow Knight", favs).length, 3);
+
+  const { track } = pickRandomTrack(library, [library[0].id], library[0].id, () => 0);
+  assert.ok(track);
+  assert.notEqual(track.id, library[0].id);
+});
+
+test("formatting and SVG artwork generation work cleanly", () => {
+  assert.equal(formatTime(0), "0:00");
+  assert.equal(formatTime(125), "2:05");
+  assert.equal(formatClockTime(new Date(2026, 0, 1, 9, 5).getTime()), "09:05");
+  assert.equal(getGameInitials("The Legend of Zelda: Breath of the Wild"), "LZB");
+
+  const library = buildTrackLibrary(tracks);
+  const svgUrl = generateGameArtworkDataUrl(library[0]);
+  assert.ok(svgUrl.startsWith("data:image/svg+xml;charset=utf-8,"));
+});
