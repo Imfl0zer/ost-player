@@ -8,10 +8,11 @@ import { tracksBatch5 } from "./data/tracks-batch5.js";
 import { tracksBatch6 } from "./data/tracks-batch6.js";
 import { tracksBatch7 } from "./data/tracks-batch7.js";
 import { tracksBatch8 } from "./data/tracks-batch8.js";
+import { buildCatalog } from "./logic.js";
 
 export { GAME_METADATA };
 
-export const tracks = [
+export const rawTracks = [
   ...tracksCore,
   ...tracksBatch1,
   ...tracksBatch2,
@@ -22,3 +23,7 @@ export const tracks = [
   ...tracksBatch7,
   ...tracksBatch8
 ];
+
+export const catalog = buildCatalog(rawTracks, GAME_METADATA);
+export const tracks = catalog.tracks;
+export const legacyIdMap = catalog.legacyIdMap;
